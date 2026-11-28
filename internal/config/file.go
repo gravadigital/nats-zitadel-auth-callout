@@ -90,6 +90,9 @@ type FileIDP struct {
 	IssuerURL string `yaml:"issuer_url"`
 	// ProjectID narrows role reading to one project (zitadel mode).
 	ProjectID string `yaml:"project_id"`
+	// RequireProjectAudience, true or false, requires the token's `aud` to contain ProjectID and
+	// reads roles only from that project's claim (zitadel mode). Off when absent.
+	RequireProjectAudience string `yaml:"require_project_audience"`
 	// RolesClaim is the claim path roles are read from (oidc mode).
 	RolesClaim string `yaml:"roles_claim"`
 	// UsernameClaim is the claim carrying the human-readable name (oidc mode).
@@ -217,6 +220,7 @@ func (f *File) applyTo(cfg *Config) {
 	set(&cfg.ZitadelIssuerURL, f.IDP.IssuerURL)
 	set(&cfg.OIDCIssuerURL, f.IDP.IssuerURL)
 	set(&cfg.ZitadelProjectID, f.IDP.ProjectID)
+	set(&cfg.zitadelRequireProjectAudienceRaw, f.IDP.RequireProjectAudience)
 	set(&cfg.OIDCRolesClaim, f.IDP.RolesClaim)
 	set(&cfg.OIDCUsernameClaim, f.IDP.UsernameClaim)
 	set(&cfg.OIDCAudience, f.IDP.Audience)
@@ -252,6 +256,7 @@ func (f *File) overriddenBy(envSet func(string) bool) []string {
 		{"idp.issuer_url", "CALLOUT_ZITADEL_ISSUER_URL", f.IDP.IssuerURL},
 		{"idp.issuer_url", "CALLOUT_OIDC_ISSUER_URL", f.IDP.IssuerURL},
 		{"idp.project_id", "CALLOUT_ZITADEL_PROJECT_ID", f.IDP.ProjectID},
+		{"idp.require_project_audience", "CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE", f.IDP.RequireProjectAudience},
 		{"idp.roles_claim", "CALLOUT_OIDC_ROLES_CLAIM", f.IDP.RolesClaim},
 		{"idp.username_claim", "CALLOUT_OIDC_USERNAME_CLAIM", f.IDP.UsernameClaim},
 		{"idp.audience", "CALLOUT_OIDC_AUDIENCE", f.IDP.Audience},

@@ -18,6 +18,7 @@ idp:
   mode: zitadel
   issuer_url: https://id.example.com
   project_id: "200000000000000002"
+  require_project_audience: true    # optional; only this project's tokens and roles
 permissions:
   rules_path: /etc/auth-callout/rules.yaml
   instance: prod
@@ -78,10 +79,28 @@ Seeds accept either the seed itself or a path to a file holding it.
 | `idp.mode` | `CALLOUT_IDP_MODE` | `zitadel`, `oidc` or `mock` (default) |
 | `idp.issuer_url` | `CALLOUT_ZITADEL_ISSUER_URL` / `CALLOUT_OIDC_ISSUER_URL` | one file key for both; the mode says which verifier reads it |
 | `idp.project_id` | `CALLOUT_ZITADEL_PROJECT_ID` | zitadel: narrows role reading to one project |
+| `idp.require_project_audience` | `CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE` | zitadel: `true` or `false` (default). Requires `project_id`; see below |
 | `idp.roles_claim` | `CALLOUT_OIDC_ROLES_CLAIM` | oidc: **required**, no default |
 | `idp.username_claim` | `CALLOUT_OIDC_USERNAME_CLAIM` | oidc, default `preferred_username` |
 | `idp.audience` | `CALLOUT_OIDC_AUDIENCE` | oidc: worth setting, see below |
 | `idp.enrich` | `CALLOUT_IDP_ENRICH` | `none`, `username` or `profile`. Default: `username` for zitadel, `none` otherwise |
+
+**`require_project_audience` closes the door to other projects of the same Zitadel instance.**
+`project_id` alone only *prefers* the project's roles claim: a token without it still falls back to
+the generic `urn:zitadel:iam:org:project:roles` claim, which carries the roles of every project
+the token has access to. So a user of an unrelated project holding a same-named role — `admin`,
+say — verifies here and matches your rule. With `require_project_audience: true`:
+
+- the token's `aud` must contain `project_id`, or the connection is refused as an invalid token
+  (the same outcome as a wrong issuer);
+- roles are read **only** from `urn:zitadel:iam:org:project:{project_id}:roles`. Without that
+  claim the token carries no roles, and no rule matches.
+
+Clients have to ask Zitadel for both: the `urn:zitadel:iam:org:project:id:{project_id}:aud` scope
+puts the project in `aud`, and `urn:zitadel:iam:org:projects:roles` makes the roles claims appear
+([Zitadel](zitadel.md#requiring-the-project-audience)). It is off by default so upgrading changes
+nothing; turning it on without `project_id` is a startup error, and so is turning it on in a mode
+other than `zitadel`. Startup logs `requireProjectAudience` next to `projectId`.
 
 **`mock` accepts any identity a client claims.** It is the development mode, warned about on
 every startup, and never right in production.
