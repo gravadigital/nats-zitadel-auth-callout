@@ -688,6 +688,7 @@ func buildVerifier(ctx context.Context, cfg *config.Config, log *zerolog.Logger)
 	default:
 		verifier, err := idp.NewZitadel(ctx, cfg.ZitadelIssuerURL,
 			idp.WithProjectID(cfg.ZitadelProjectID),
+			idp.WithRequireProjectAudience(cfg.ZitadelRequireProjectAudience),
 			idp.WithEnrichment(idp.EnrichMode(cfg.IDPEnrich)),
 		)
 		if err != nil {
@@ -696,6 +697,7 @@ func buildVerifier(ctx context.Context, cfg *config.Config, log *zerolog.Logger)
 		log.Info().
 			Str("issuer", cfg.ZitadelIssuerURL).
 			Str("projectId", cfg.ZitadelProjectID).
+			Bool("requireProjectAudience", cfg.ZitadelRequireProjectAudience).
 			Msg("Zitadel ready (JWKS through OIDC discovery)")
 		return verifier, nil
 	}

@@ -22,6 +22,10 @@ Reuse an existing one or make a new one. Note its **Resource Id** (numeric, e.g.
 Setting it is recommended. Without it the callout reads the roles of *every* project in the
 token, so a same-named role from an unrelated project could match one of your rules.
 
+Setting it is not enough on its own, though: a token that lacks this project's roles claim still
+falls back to the generic one. To accept only tokens issued for this project, also set
+`CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE=true` ([below](#requiring-the-project-audience)).
+
 ### 1.2 The roles
 
 *Project → Roles → New.* The **Key** is what travels in the token and what `rules.yaml` matches
@@ -81,6 +85,8 @@ Keep these out of the repository. `secrets/` is gitignored for this purpose.
 CALLOUT_IDP_MODE=zitadel
 CALLOUT_ZITADEL_ISSUER_URL=https://id.example.com
 CALLOUT_ZITADEL_PROJECT_ID=200000000000000002
+# Optional; only tokens issued for this project (see "Requiring the project audience", §3):
+#CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE=true
 ```
 
 Check connectivity **before** bringing anything up:
@@ -123,6 +129,24 @@ It should report `It is a JWT. ✓` and list the roles claim.
 The roles claim only appears in a machine-to-machine flow if the generic
 `urn:zitadel:iam:org:projects:roles` scope is requested — the generic one, not the
 project-specific variant. `scripts/zitadel-token.sh` already sends it.
+
+### Requiring the project audience
+
+With `CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE=true` the callout accepts a token only if its `aud`
+contains `CALLOUT_ZITADEL_PROJECT_ID`, and reads roles only from
+`urn:zitadel:iam:org:project:{projectId}:roles` — never from the generic claim. It is what keeps a
+user of *another* project of the same instance, holding a same-named role there, out of your
+rules. It is off by default.
+
+Before turning it on, check that your clients' tokens carry both:
+
+- **the project in `aud`**: request the scope `urn:zitadel:iam:org:project:id:{projectId}:aud`.
+  `scripts/zitadel-token.sh` adds it when `ZITADEL_PROJECT_ID` is set;
+- **the project's roles claim**: request `urn:zitadel:iam:org:projects:roles`, as above.
+
+`./scripts/token-info.sh "$TOKEN"` shows both. A token without the project in `aud` is refused as
+invalid; one with it but without the project's roles claim authenticates with no roles, so no rule
+matches and the connection is refused.
 
 ---
 

@@ -21,6 +21,10 @@ idp:
   # Narrows role reading to one project. Recommended: without it a same-named role from another
   # project could match a rule.
   project_id: "200000000000000002"
+  # Accept only tokens issued for that project: `aud` must contain it, and roles come only from
+  # its own claim. Off by default; requires project_id. See "Requiring the project audience" in
+  # docs/zitadel.md.
+  #require_project_audience: true
 
 permissions:
   # Required. There is no default, so a deployment cannot fall back to the bundled example by
