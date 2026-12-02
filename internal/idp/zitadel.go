@@ -78,6 +78,11 @@ type Zitadel struct {
 	cache      *jwk.Cache
 	jwksURL    string
 	httpClient *http.Client
+
+	// requireProjectAudience makes the token's `aud` contain projectID and restricts role
+	// reading to that project's claim. See WithRequireProjectAudience.
+	requireProjectAudience bool
+
 	// enrich says how much to ask userinfo for when the token does not carry it. It defaults to
 	// EnrichUsername: machine user tokens usually carry no username, and the username is what
 	// makes `nats server report connections` readable.
@@ -105,6 +110,23 @@ type ZitadelOption func(*Zitadel)
 // project in the token are read.
 func WithProjectID(projectID string) ZitadelOption {
 	return func(z *Zitadel) { z.projectID = projectID }
+}
+
+// WithRequireProjectAudience hardens verification against tokens issued for OTHER projects of
+// the same Zitadel instance. It only has effect together with WithProjectID; config validation
+// refuses to start without a project id.
+//
+// When on:
+//   - the token's `aud` must contain the project id, or the token is ErrInvalidToken (the same
+//     outcome as a wrong issuer);
+//   - roles come ONLY from `urn:zitadel:iam:org:project:{projectID}:roles`. The generic
+//     `urn:zitadel:iam:org:project:roles` claim is never consulted, so a token without the
+//     project's claim carries no roles.
+//
+// Without it, a user of another project whose token holds a same-named role in the generic
+// claim would match this deployment's rules.
+func WithRequireProjectAudience(on bool) ZitadelOption {
+	return func(z *Zitadel) { z.requireProjectAudience = on }
 }
 
 // WithEnrichment selects how much userinfo is consulted for what the token does not carry.
@@ -266,7 +288,7 @@ func (z *Zitadel) VerifyToken(ctx context.Context, token string) (*Claims, error
 	claims := &Claims{
 		Subject:   subject,
 		ExpiresAt: parsed.Expiration(),
-		Roles:     extractRoles(parsed, z.projectID),
+		Roles:     extractRoles(parsed, z.projectID, z.strictProject()),
 		// Raw carries the private claims so deployment-declared placeholders can be read from
 		// them. Only the claims declared in rules.yaml are ever looked up.
 		Raw: parsed.PrivateClaims(),
@@ -323,11 +345,22 @@ func (z *Zitadel) enrichClaims(ctx context.Context, claims *Claims, token string
 // it runs twice: with the cached set and, if the `kid` was not there, with the freshly
 // fetched set.
 func (z *Zitadel) parse(token string, set jwk.Set) (jwt.Token, error) {
-	return jwt.ParseString(token,
+	opts := []jwt.ParseOption{
 		jwt.WithKeySet(set, jws.WithInferAlgorithmFromKey(true)),
 		jwt.WithIssuer(z.issuer),
 		jwt.WithValidate(true),
-	)
+	}
+	if z.strictProject() {
+		opts = append(opts, jwt.WithAudience(z.projectID))
+	}
+	return jwt.ParseString(token, opts...)
+}
+
+// strictProject reports whether the project audience is enforced. It needs a project id to
+// compare against; config validation guarantees one, and without it the verifier keeps the
+// default behaviour rather than rejecting every token.
+func (z *Zitadel) strictProject() bool {
+	return z.requireProjectAudience && z.projectID != ""
 }
 
 // isUnknownKeyID reports whether the error is "the token's `kid` is not in the JWKS".
@@ -366,12 +399,18 @@ func (z *Zitadel) refreshForUnknownKey(ctx context.Context) (jwk.Set, bool) {
 //
 // Zitadel emits them as a nested object `{ "<role>": { "<orgId>": "<domain>" } }`. The
 // callout only routes by role name, so it keeps the keys.
-func extractRoles(token jwt.Token, projectID string) []string {
+//
+// projectOnly drops the fallback to the generic claim: only the project's own claim is read,
+// and its absence means no roles. It is how WithRequireProjectAudience keeps a same-named role
+// granted in another project from reaching this deployment's rules.
+func extractRoles(token jwt.Token, projectID string, projectOnly bool) []string {
 	claimNames := make([]string, 0, 2)
 	if projectID != "" {
 		claimNames = append(claimNames, fmt.Sprintf(claimRolesProjectFmt, projectID))
 	}
-	claimNames = append(claimNames, claimRolesAllProjects)
+	if !projectOnly {
+		claimNames = append(claimNames, claimRolesAllProjects)
+	}
 
 	for _, name := range claimNames {
 		raw, ok := token.Get(name)

@@ -11,6 +11,30 @@ deployment has to do.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-28
+
+### Added
+
+- **`CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE` (`idp.require_project_audience`): accept only
+  tokens issued for the configured Zitadel project.** In zitadel mode the callout verified the
+  signature, the issuer and the lifetime, but not the audience, and when a token lacked the
+  project's own roles claim it fell back to the generic `urn:zitadel:iam:org:project:roles`. A
+  user of *another* project of the same instance, holding a same-named role there — `admin`, say —
+  was therefore accepted and matched your rule, even with `CALLOUT_ZITADEL_PROJECT_ID` set.
+
+  With the setting `true`, the token's `aud` must contain `CALLOUT_ZITADEL_PROJECT_ID` (a token
+  that fails is refused as invalid, like one from the wrong issuer), and roles are read **only**
+  from `urn:zitadel:iam:org:project:{projectId}:roles`, with no fallback. Startup logs
+  `requireProjectAudience` next to `projectId`.
+
+  It is **off by default**, so upgrading changes nothing. **To turn it on:** make sure your
+  clients request the `urn:zitadel:iam:org:project:id:{projectId}:aud` scope (and, as before,
+  `urn:zitadel:iam:org:projects:roles`) — `scripts/zitadel-token.sh` already does when
+  `ZITADEL_PROJECT_ID` is set — check a token with `scripts/token-info.sh`, then set the variable.
+  It requires `CALLOUT_ZITADEL_PROJECT_ID`, and setting it to `true` without one, or in a mode
+  other than `zitadel`, is a startup error. See
+  [Zitadel](docs/zitadel.md#requiring-the-project-audience).
+
 ## [1.0.0] - 2026-09-13
 
 First stable release. The configuration surface is what it is meant to be, so it is now a
@@ -177,7 +201,8 @@ First public release.
   what the template describes — a `tenant` claim of `*` reaching every tenant, and in `kv.bucket`
   every KV bucket in the account. The same validation applies to the token's `sub`.
 
-[Unreleased]: https://github.com/gravadigital/nats-zitadel-auth-callout/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/gravadigital/nats-zitadel-auth-callout/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/gravadigital/nats-zitadel-auth-callout/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/gravadigital/nats-zitadel-auth-callout/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/gravadigital/nats-zitadel-auth-callout/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/gravadigital/nats-zitadel-auth-callout/compare/v0.1.0...v0.1.1

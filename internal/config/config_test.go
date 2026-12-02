@@ -34,7 +34,7 @@ func loadWith(t *testing.T, env map[string]string) (*Config, error) {
 		"CALLOUT_INSTANCE", "CALLOUT_IDP_MODE", "CALLOUT_ZITADEL_ISSUER_URL",
 		"CALLOUT_ZITADEL_PROJECT_ID", "CALLOUT_OIDC_ISSUER_URL", "CALLOUT_OIDC_ROLES_CLAIM",
 		"CALLOUT_OIDC_USERNAME_CLAIM", "CALLOUT_OIDC_AUDIENCE", "CALLOUT_INBOX_MODE",
-		"CALLOUT_IDP_ENRICH",
+		"CALLOUT_IDP_ENRICH", "CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE",
 		"CALLOUT_EVENTS_SUBJECT", "CALLOUT_EVENTS_STREAM", "CALLOUT_EVENTS_URL",
 		"CALLOUT_EVENTS_USER", "CALLOUT_EVENTS_PASSWORD", "CALLOUT_EVENTS_CREDS",
 		"CALLOUT_EVENTS_NKEY_SEED", "CALLOUT_EVENTS_NAME_CLAIM", "CALLOUT_EVENTS_EMAIL_CLAIM",
@@ -506,5 +506,84 @@ func TestEnrichmentCanBeSetToProfile(t *testing.T) {
 	}
 	if cfg.IDPEnrich != IDPEnrichProfile {
 		t.Errorf("IDPEnrich = %q, want %q", cfg.IDPEnrich, IDPEnrichProfile)
+	}
+}
+
+// zitadelEnv is baseEnv in zitadel mode.
+func zitadelEnv() map[string]string {
+	env := baseEnv()
+	env["CALLOUT_IDP_MODE"] = IDPModeZitadel
+	env["CALLOUT_ZITADEL_ISSUER_URL"] = "https://id.example.com"
+	return env
+}
+
+// TestRequireProjectAudienceIsOffByDefault: the setting did not exist before 1.1.0, so an
+// environment that does not mention it must keep today's behaviour.
+func TestRequireProjectAudienceIsOffByDefault(t *testing.T) {
+	cfg, err := loadWith(t, zitadelEnv())
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.ZitadelRequireProjectAudience {
+		t.Fatal("the project audience must not be required unless asked for")
+	}
+}
+
+func TestRequireProjectAudienceFromEnvironment(t *testing.T) {
+	for value, want := range map[string]bool{"true": true, "false": false, "": false} {
+		env := zitadelEnv()
+		env["CALLOUT_ZITADEL_PROJECT_ID"] = "200000000000000002"
+		env["CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE"] = value
+		cfg, err := loadWith(t, env)
+		if err != nil {
+			t.Fatalf("%q: load: %v", value, err)
+		}
+		if cfg.ZitadelRequireProjectAudience != want {
+			t.Errorf("%q: expected %v, got %v", value, want, cfg.ZitadelRequireProjectAudience)
+		}
+	}
+}
+
+func TestRequireProjectAudienceRejectsNonBoolean(t *testing.T) {
+	env := zitadelEnv()
+	env["CALLOUT_ZITADEL_PROJECT_ID"] = "200000000000000002"
+	env["CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE"] = "yes-please"
+	_, err := loadWith(t, env)
+	if err == nil || !strings.Contains(err.Error(), "CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE") {
+		t.Fatalf("expected an error naming the setting, got %v", err)
+	}
+}
+
+// TestRequireProjectAudienceNeedsProjectID: there is nothing to require without a project id,
+// and skipping the check silently would leave the deployment believing it is hardened.
+func TestRequireProjectAudienceNeedsProjectID(t *testing.T) {
+	env := zitadelEnv()
+	env["CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE"] = "true"
+	_, err := loadWith(t, env)
+	if err == nil {
+		t.Fatal("expected an error without a project id")
+	}
+	for _, want := range []string{"CALLOUT_ZITADEL_PROJECT_ID", "CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error should name %s: %v", want, err)
+		}
+	}
+}
+
+// TestRequireProjectAudienceOnlyInZitadelMode: only the zitadel verifier reads it, so turning it
+// on in another mode is refused rather than ignored.
+func TestRequireProjectAudienceOnlyInZitadelMode(t *testing.T) {
+	env := baseEnv()
+	env["CALLOUT_IDP_MODE"] = IDPModeMock
+	env["CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE"] = "true"
+	_, err := loadWith(t, env)
+	if err == nil || !strings.Contains(err.Error(), "CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE") {
+		t.Fatalf("expected an error naming the setting, got %v", err)
+	}
+
+	// Off is harmless in any mode.
+	env["CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE"] = "false"
+	if _, err := loadWith(t, env); err != nil {
+		t.Fatalf("false must be accepted in any mode: %v", err)
 	}
 }

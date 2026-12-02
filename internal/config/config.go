@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -138,6 +139,18 @@ type Config struct {
 	// ZitadelProjectID narrows role reading to a single project. Empty reads the roles of
 	// every project in the token.
 	ZitadelProjectID string
+	// ZitadelRequireProjectAudience hardens zitadel mode against tokens issued for OTHER
+	// projects of the same instance. When true the token's `aud` must contain ZitadelProjectID,
+	// and roles are read ONLY from that project's claim — never from the generic claim that
+	// carries the roles of every project the token has access to.
+	//
+	// It is off by default so an existing deployment behaves exactly as before upgrading. Turning
+	// it on requires ZitadelProjectID.
+	ZitadelRequireProjectAudience bool
+	// zitadelRequireProjectAudienceRaw is the setting as read from the file or the environment,
+	// before it is parsed into ZitadelRequireProjectAudience. Every source carries strings, so
+	// the parse happens once, after the last layer.
+	zitadelRequireProjectAudienceRaw string
 
 	// OIDCIssuerURL is the provider's issuer URL (oidc mode). JWKS is found by discovery.
 	OIDCIssuerURL string
@@ -277,6 +290,7 @@ func load() (*Config, source, error) {
 	envOverride(&cfg.IDPMode, "CALLOUT_IDP_MODE")
 	envOverride(&cfg.ZitadelIssuerURL, "CALLOUT_ZITADEL_ISSUER_URL")
 	envOverride(&cfg.ZitadelProjectID, "CALLOUT_ZITADEL_PROJECT_ID")
+	envOverride(&cfg.zitadelRequireProjectAudienceRaw, "CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE")
 	envOverride(&cfg.OIDCIssuerURL, "CALLOUT_OIDC_ISSUER_URL")
 	envOverride(&cfg.OIDCRolesClaim, "CALLOUT_OIDC_ROLES_CLAIM")
 	envOverride(&cfg.OIDCUsernameClaim, "CALLOUT_OIDC_USERNAME_CLAIM")
@@ -303,6 +317,18 @@ func load() (*Config, source, error) {
 		} else {
 			cfg.IDPEnrich = IDPEnrichNone
 		}
+	}
+
+	// Empty means off: the setting did not exist before 1.1.0 and an unset one must keep the
+	// behaviour every deployment already had.
+	if raw := strings.TrimSpace(cfg.zitadelRequireProjectAudienceRaw); raw != "" {
+		on, err := strconv.ParseBool(raw)
+		if err != nil {
+			return nil, src, fmt.Errorf("config: invalid value %q from %s (expected true or false)",
+				cfg.zitadelRequireProjectAudienceRaw,
+				setting("CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE", "idp.require_project_audience"))
+		}
+		cfg.ZitadelRequireProjectAudience = on
 	}
 
 	// The events connection almost always goes to the same server as the callout's own, just
@@ -403,6 +429,14 @@ func (c *Config) validate() error {
 	switch c.IDPMode {
 	case IDPModeZitadel:
 		require(setting("CALLOUT_ZITADEL_ISSUER_URL", "idp.issuer_url"), c.ZitadelIssuerURL)
+		// The audience check compares against the project id, and the role claim it narrows to
+		// is named after it: without one there is nothing to require, and silently skipping the
+		// check would leave the deployment believing it is hardened.
+		if c.ZitadelRequireProjectAudience {
+			require(setting("CALLOUT_ZITADEL_PROJECT_ID", "idp.project_id")+
+				" (required by "+setting("CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE", "idp.require_project_audience")+")",
+				c.ZitadelProjectID)
+		}
 	case IDPModeOIDC:
 		require(setting("CALLOUT_OIDC_ISSUER_URL", "idp.issuer_url"), c.OIDCIssuerURL)
 		// There is no cross-provider convention for where roles live, so this cannot be
@@ -413,6 +447,15 @@ func (c *Config) validate() error {
 	default:
 		return fmt.Errorf("config: invalid IdP mode %q from %s (expected %s, %s or %s)",
 			c.IDPMode, setting("CALLOUT_IDP_MODE", "idp.mode"), IDPModeZitadel, IDPModeOIDC, IDPModeMock)
+	}
+
+	// Only the zitadel verifier reads it. Refused elsewhere rather than ignored: it is a security
+	// setting, and a deployment that turned it on must not run believing it is in force. (The
+	// oidc mode has its own audience check, CALLOUT_OIDC_AUDIENCE.)
+	if c.ZitadelRequireProjectAudience && c.IDPMode != IDPModeZitadel {
+		return fmt.Errorf("config: %s only applies to IdP mode %q (the selected mode is %q)",
+			setting("CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE", "idp.require_project_audience"),
+			IDPModeZitadel, c.IDPMode)
 	}
 
 	switch c.IDPEnrich {

@@ -302,3 +302,54 @@ events:
 		t.Errorf("claim paths = %q/%q", cfg.EventsNameClaim, cfg.EventsEmailClaim)
 	}
 }
+
+// TestRequireProjectAudienceInFile: the key is read from the file, as a YAML boolean, and the
+// environment overrides it like any other — including to turn it off.
+func TestRequireProjectAudienceInFile(t *testing.T) {
+	body := operatorFile + "\n"
+	body = strings.Replace(body, `  project_id: "200000000000000002"`,
+		"  project_id: \"200000000000000002\"\n  require_project_audience: true", 1)
+	env := map[string]string{
+		"CALLOUT_HANDLER_CREDS":        "/run/secrets/handler.creds",
+		"CALLOUT_APP_ACCOUNT_SK_SEED":  "SAAAA",
+		"CALLOUT_AUTH_ACCOUNT_SK_SEED": "SBBBB",
+	}
+
+	cfg, err := loadWithFile(t, body, env)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !cfg.ZitadelRequireProjectAudience {
+		t.Fatal("idp.require_project_audience: true should turn the check on")
+	}
+
+	path := writeFile(t, body)
+	withEnv := map[string]string{FileEnvVar: path, "CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE": "false"}
+	for k, v := range env {
+		withEnv[k] = v
+	}
+	cfg, _, overridden, err := loadWithSourceIn(t, withEnv)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.ZitadelRequireProjectAudience {
+		t.Fatal("the environment should override the file")
+	}
+	if len(overridden) != 1 || !strings.Contains(overridden[0], "idp.require_project_audience") {
+		t.Fatalf("expected idp.require_project_audience to be reported as overridden, got %v", overridden)
+	}
+}
+
+// TestRequireProjectAudienceInFileNeedsProjectID: the file-only form gets the same validation.
+func TestRequireProjectAudienceInFileNeedsProjectID(t *testing.T) {
+	body := strings.Replace(operatorFile, `  project_id: "200000000000000002"`,
+		"  require_project_audience: true", 1)
+	_, err := loadWithFile(t, body, map[string]string{
+		"CALLOUT_HANDLER_CREDS":        "/run/secrets/handler.creds",
+		"CALLOUT_APP_ACCOUNT_SK_SEED":  "SAAAA",
+		"CALLOUT_AUTH_ACCOUNT_SK_SEED": "SBBBB",
+	})
+	if err == nil || !strings.Contains(err.Error(), "idp.project_id") {
+		t.Fatalf("expected an error naming idp.project_id, got %v", err)
+	}
+}

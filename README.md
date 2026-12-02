@@ -123,7 +123,7 @@ verification is local with no introspection per connection.
 ## Installing
 
 ```sh
-docker pull gravadigital/nats-zitadel-auth-callout:1.0.0
+docker pull gravadigital/nats-zitadel-auth-callout:1.1.0
 ```
 
 Tags are `MAJOR.MINOR.PATCH`, plus a rolling `MAJOR.MINOR`, plus `latest` on the newest stable

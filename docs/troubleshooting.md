@@ -58,6 +58,11 @@ and rejecting them. Its log says why per connection: `token verification failed`
 [zitadel.md](zitadel.md#3-checking-a-token)) or `could not resolve permissions`, which means the
 token's roles matched no rule.
 
+With `CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE=true`, a token whose `aud` lacks the project id is a
+`token verification failed`, and one without the project's own roles claim authenticates with no
+roles — the client has to request the project audience scope
+([zitadel.md](zitadel.md#requiring-the-project-audience)).
+
 ## Connecting hangs, then times out
 
 The client reports `i/o timeout` rather than an authorization error.
@@ -114,6 +119,13 @@ places it in. Clients connect as a user of the callout's own account (`AUTH` in 
 are placed into the application account, so naming the application account there stops delegating
 them: the server authorizes each client directly, with its own permissions, and the callout never
 fires. `auth-callout verify --client-user … --client-password …` catches it.
+
+**Zitadel: check it is not a user of another project.** In zitadel mode, a token issued for a
+different project of the same instance still verifies, and its roles are read from the generic
+claim when the project's own is absent — so a same-named role granted in that other project
+matches your rule. `matchedBy` in the log shows the role; `token-info.sh` shows the token's `aud`.
+Set `CALLOUT_ZITADEL_REQUIRE_PROJECT_AUDIENCE=true` to accept only this project's tokens and roles
+([zitadel.md](zitadel.md#requiring-the-project-audience)).
 
 ## `request` returns nothing and exits 0
 
